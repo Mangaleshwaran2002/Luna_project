@@ -36,7 +36,7 @@ export const auth = betterAuth({
         expiresIn: 60 * 60 * 24 * 30 * 3, // 3 months in seconds
         updateAge: 60 * 60 * 24 * 7, // 7 days in seconds
     },
-    trustedOrigins: [process.env.APP_URL || 'http://localhost:5173'],
+    trustedOrigins: [process.env.APP_URL || 'http://localhost:5173',],
     plugins: [
         admin(),
         username(),

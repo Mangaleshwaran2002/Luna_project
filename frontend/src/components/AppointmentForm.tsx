@@ -1,17 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import type { AppointmentData } from '../types';
-
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import type { AppointmentData } from "../types";
 // shadcn/ui imports
-import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from '@/components/ui/popover';
-
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -20,75 +19,89 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
-import { ChevronDownIcon,ArrowLeft  } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import axios from '../utils/axios_config';
+} from "@/components/ui/select";
 
+import { ChevronDownIcon, ArrowLeft } from "lucide-react";
 
+import axios from "../utils/axios_config";
+
+/* -------------------------------------------------------------------------- */
+/*                               Constants                                   */
+/* -------------------------------------------------------------------------- */
 const CATEGORIES = [
-  'Skin brightening treatment',
-  'Hyperpigmentation treatment',
-  'Hair regrowth Treatment',
-  'Skin reguvination treatment',
-  'Dark neck treatment',
-  'Lip pigmentation treatment',
-  'Perioral pigmentation treatment',
-  'Peri orbital pigmentation treatment',
-  'Melasma treatment',
+  "Skin brightening treatment",
+  "Hyperpigmentation treatment",
+  "Hair regrowth Treatment",
+  "Skin reguvination treatment",
+  "Dark neck treatment",
+  "Lip pigmentation treatment",
+  "Perioral pigmentation treatment",
+  "Peri orbital pigmentation treatment",
+  "Melasma treatment",
 ];
 
 const SUB_CATEGORIES = [
-  'Advance Hydra Facial',
-  'Dermaplaning',
-  'PRP',
-  'Chemical Peel',
-  'Gluta Mesotherapy',
-  'Cryo therapy',
-  'Bio light therapy',
-  'Gluta Hydra Facial',
+  "Advance Hydra Facial",
+  "Dermaplaning",
+  "PRP",
+  "Chemical Peel",
+  "Gluta Mesotherapy",
+  "Cryo therapy",
+  "Bio light therapy",
+  "Gluta Hydra Facial",
 ];
 
+/* -------------------------------------------------------------------------- */
+/*                              Component                                    */
+/* -------------------------------------------------------------------------- */
 const AppointmentForm: React.FC = () => {
   const navigate = useNavigate();
-  // Client and metadata fields
-  const [formData, setFormData] = useState<Omit<AppointmentData, 'start' | 'end'>>({
+
+  /* ---------- Mount tracking (avoid state updates after unmount) ----------- */
+  const isMounted = useRef(true);
+  useEffect(() => {
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  /* --------------------------- Form state -------------------------------- */
+  const [formData, setFormData] = useState<
+    Omit<AppointmentData, "start" | "end">
+  >({
     client: {
-      name: '',
-      age: '',
-      gender: 'female',
-      contact: '+91',
-      address: '',
+      name: "",
+      age: "",
+      gender: "female",
+      contact: "+91",
+      address: "",
     },
-    platform: 'website',
-    type: 'consultation',
-    status: 'scheduled',
-    notes: '',
-    category: '',     // 👈 Added
-    sub_category: '', // 👈 Added
+    platform: "website",
+    type: "consultation",
+    status: "scheduled",
+    notes: "",
+    category: "",
+    sub_category: "",
   });
-  // const [errors, setErrors] = useState<Partial<Record<keyof typeof formData, string>>>({});
 
-  // Separate date and time state
   const [startDate, setStartDate] = useState<Date | undefined>(undefined);
-  const [startTime, setStartTime] = useState<string>('10:00:00');
-
-  // const [endDate, setEndDate] = useState<Date | undefined>(undefined);
-  const [endTime, setEndTime] = useState<string>('11:00:00');
+  const [startTime, setStartTime] = useState<string>("10:00:00");
+  const [endTime, setEndTime] = useState<string>("11:00:00");
 
   const [responseMessage, setResponseMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-// Handle category change
+  /* --------------------------- Handlers ---------------------------------- */
+
+  // Category / Sub‑category
   const handleCategoryChange = (value: string) => {
     setFormData((prev) => ({
       ...prev,
       category: value,
-      // Optionally reset sub_category when category changes
-      sub_category: '',
+      sub_category: "", // reset sub‑category when category changes
     }));
   };
 
-  // Handle sub-category change
   const handleSubCategoryChange = (value: string) => {
     setFormData((prev) => ({
       ...prev,
@@ -96,143 +109,150 @@ const AppointmentForm: React.FC = () => {
     }));
   };
 
-  const handleClientSelectChange = (value: 'male' | 'female') => {
+  // Gender selector (shadcn/ui Select)
+  const handleClientSelectChange = (value: "male" | "female") => {
     setFormData((prev) => ({
       ...prev,
       client: {
         ...prev.client,
-        gender: value, // ✅ Now compatible!
+        gender: value,
       },
     }));
   };
 
-    // Handle client input changes
-  const handleClientChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>)=> {
-      const { name, value } = e.target;
-      setFormData((prev) => ({
-        ...prev,
-        client: {
-          ...prev.client,
-          [name]: value,
-        },
-      }));
-    };
+  // ----- Safe client field change (typed) -----
+  type ClientKey = keyof typeof formData.client; // "name" | "age" | "gender" | "contact" | "address"
 
-    // Handle top-level fields (platform, type, notes)
-  const handleInputChange = (
-      e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
-    ) => {
-      const { name, value } = e.target;
-      setFormData((prev) => ({
-        ...prev,
+  const handleClientChange = (
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >
+  ) => {
+    const { name, value } = e.target as { name: ClientKey; value: string };
+    setFormData((prev) => ({
+      ...prev,
+      client: {
+        ...prev.client,
         [name]: value,
-      }));
-    };
-
-    // Combine date and time into ISO string
-  const combineDateTime = (date: Date | undefined, time: string): string | '' => {
-      if (!date || !time) return '';
-      console.log(`time.split : ${time.split(':')}`)
-      const [hours, minutes, seconds] = time.split(':');
-      const combined = new Date(date);
-      combined.setHours(Number(hours), Number(minutes), Number(seconds || 0), 0);
-      return combined.toISOString();
-    };
-
-
-
-  // Validate form before submission
-  const validateForm = () => {
-
-    if (!formData.category) {
-      setResponseMessage('Error: Please select a category');
-      return false
-    }
-
-    if (!formData.sub_category) {
-      setResponseMessage('Error: Please select a sub-category');
-      return false
-    }
-    return true
+      },
+    }));
   };
 
+  // Top‑level fields (platform, type, notes, status, etc.)
+  const handleInputChange = (
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >
+  ) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  // ----- Date‑time helper -------------------------------------------------
+  const combineDateTime = (date: Date | undefined, time: string): string | "" => {
+    if (!date || !time) return "";
+    console.log(`time.split : ${time.split(":")}`);
+    const [hours = "0", minutes = "0", seconds = "0"] = time.split(":");
+    const combined = new Date(date);
+    combined.setHours(
+      Number(hours),
+      Number(minutes),
+      Number(seconds),
+      0
+    );
+    return combined.toISOString();
+  };
+
+  // ----- Validation -------------------------------------------------------
+  const validateForm = (): boolean => {
+    if (!formData.category) {
+      setResponseMessage("Error: Please select a category");
+      return false;
+    }
+    if (!formData.sub_category) {
+      setResponseMessage("Error: Please select a sub‑category");
+      return false;
+    }
+    return true;
+  };
+
+  // ----- Submit -----------------------------------------------------------
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if(!validateForm()){
-      return;
-    }
 
-    // Combine date + time into ISO strings
+    if (!validateForm()) return;
+
     const start = combineDateTime(startDate, startTime);
     const end = combineDateTime(startDate, endTime);
 
     if (!start || !end) {
-      setResponseMessage('Please select both start and end date & time.');
+      setResponseMessage("Please select both start and end date & time.");
       return;
     }
 
-    // Final payload to send
     const payload: AppointmentData = {
       ...formData,
       start,
       end,
     };
-    console.debug(payload);
+
+    setIsSubmitting(true);
     try {
-      const response = await axios.post('/api/appointments', payload, {
-        headers: {
-          'Content-Type': 'application/json',
-        },
+      const response = await axios.post("/api/appointments", payload, {
+        headers: { "Content-Type": "application/json" },
       });
-      if (response.status === 201) { // Also consider checking `response.status`
-        const result = response.data;
-        setResponseMessage('Appointment created successfully!');
-        console.log('Success:', result);
-        navigate('/');
+
+      if (!isMounted.current) return; // component already gone
+
+      if (response.status === 201) {
+        setResponseMessage("Appointment created successfully!");
+        navigate("/");
       } else {
-        // Log the actual status and data for a more informative message
-        console.error('Request was not successful:', response.status, response.statusText, response.data);
-        setResponseMessage(`Error creating appointment: ${response.statusText}`);
+        setResponseMessage(
+          `Error creating appointment: ${response.statusText}`
+        );
       }
-
-
     } catch (error) {
-      setResponseMessage(`Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
-      console.error('Submission error:', error);
+      if (!isMounted.current) return;
+      setResponseMessage(
+        `Error: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
+    } finally {
+      if (isMounted.current) setIsSubmitting(false);
     }
   };
-  useEffect(()=>{
-    return ()=>{
-      setFormData({
-    client: {
-      name: '',
-      age: '',
-      gender: 'female',
-      contact: '+91',
-      address: '',
-    },
-    platform: 'website',
-    type: 'consultation',
-    status: 'scheduled',
-    notes: '',
-    category: '',     // 👈 Added
-    sub_category: '', // 👈 Added
-  });
-  setResponseMessage('');
-    }
-  },[]);
-  return (
-    <form onSubmit={handleSubmit} className="max-w-2xl mx-auto p-6 bg-white shadow-lg rounded-lg space-y-4 sm:space-y-8 my-2 sm:my-4">
-      <Button className='px-2 sm:px-5' onClick={()=> navigate('/')}>
-        <ArrowLeft />back
-      </Button>
-      <h2 className="text-2xl font-bold text-gray-800 text-center">Book a New Appointment</h2>
 
-      {/* Client Information */}
+  /* ---------------------------------------------------------------------- */
+  /*                               Render                                   */
+  /* ---------------------------------------------------------------------- */
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="max-w-2xl mx-auto p-6 bg-white shadow-lg rounded-lg space-y-4 sm:space-y-8 my-2 sm:my-4"
+    >
+      {/* Back button */}
+      <Button className="px-2 sm:px-5" onClick={() => navigate("/")}>
+        <ArrowLeft />
+        back
+      </Button>
+
+      <h2 className="text-2xl font-bold text-gray-800 text-center">
+        Book a New Appointment
+      </h2>
+
+      {/* ==================== Client Information ==================== */}
       <fieldset className="border border-gray-300 rounded-md p-6 space-y-4">
-        <legend className="text-lg font-semibold text-gray-700 px-2">Client Information</legend>
+        <legend className="text-lg font-semibold text-gray-700 px-2">
+          Client Information
+        </legend>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Name */}
           <div className="space-y-1">
             <Label htmlFor="client-name">Name</Label>
             <Input
@@ -240,10 +260,11 @@ const AppointmentForm: React.FC = () => {
               name="name"
               value={formData.client.name}
               onChange={handleClientChange}
-              required={true}
+              required
             />
           </div>
 
+          {/* Age */}
           <div className="space-y-1">
             <Label htmlFor="client-age">Age</Label>
             <Input
@@ -252,20 +273,23 @@ const AppointmentForm: React.FC = () => {
               type="number"
               value={formData.client.age}
               onChange={handleClientChange}
-              required={true}
+              required
             />
           </div>
+
+          {/* Gender */}
           <div className="space-y-1">
             <Label htmlFor="client-gender">Gender</Label>
             <Select
               name="gender"
               value={formData.client.gender}
               onValueChange={handleClientSelectChange}
-              required={true}
+              required
             >
               <SelectTrigger className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <SelectValue placeholder="Select Gender" />
               </SelectTrigger>
+
               <SelectContent>
                 <SelectGroup>
                   <SelectLabel>Gender</SelectLabel>
@@ -276,6 +300,7 @@ const AppointmentForm: React.FC = () => {
             </Select>
           </div>
 
+          {/* Contact */}
           <div className="space-y-1">
             <Label htmlFor="client-contact">Contact</Label>
             <Input
@@ -288,6 +313,7 @@ const AppointmentForm: React.FC = () => {
             />
           </div>
 
+          {/* Address (full width) */}
           <div className="md:col-span-2 space-y-1">
             <Label htmlFor="client-address">Address</Label>
             <Input
@@ -300,53 +326,51 @@ const AppointmentForm: React.FC = () => {
         </div>
       </fieldset>
 
-      {/* Appointment Details */}
+      {/* ==================== Appointment Details ==================== */}
       <fieldset className="border border-gray-300 rounded-md p-6 space-y-6">
-        <legend className="text-lg font-semibold text-gray-700 px-2">Appointment Details</legend>
-        <Label>Date</Label>
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" className="w-full justify-between font-normal">
-                    {startDate ? startDate.toLocaleDateString('en-GB') : 'Select date'}
-                    <ChevronDownIcon className="h-4 w-4 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar mode="single" selected={startDate} onSelect={setStartDate} initialFocus />
-                </PopoverContent>
-              </Popover>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 ">
+        <legend className="text-lg font-semibold text-gray-700 px-2">
+          Appointment Details
+        </legend>
 
+        {/* Date picker */}
+        <Label>Date</Label>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className="w-full justify-between font-normal">
+              {startDate ? startDate.toLocaleDateString("en-GB") : "Select date"}
+              <ChevronDownIcon className="h-4 w-4 opacity-50" />
+            </Button>
+          </PopoverTrigger>
+
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar mode="single" selected={startDate} onSelect={setStartDate} initialFocus />
+          </PopoverContent>
+        </Popover>
+
+        {/* Time fields */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Start Time */}
           <div className="space-y-4">
-            {/* Start Time */}
-            <div className="flex flex-col gap-2">
-              <Label>Start Time</Label>
-              <Input
-                type="time"
-                step="1"
-                value={startTime}
-                onChange={(e) => {
-                  console.log(e.target.value)
-                  setStartTime(e.target.value)
-                }}
-                className="bg-background [&::-webkit-calendar-picker-indicator]:hidden"
-              />
-            </div>
+            <Label>Start Time</Label>
+            <Input
+              type="time"
+              step="1"
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+              className="bg-background [&::-webkit-calendar-picker-indicator]:hidden"
+            />
           </div>
+
           {/* End Time */}
           <div className="space-y-4">
-            {/* End Time */}
-            <div className="flex flex-col gap-2">
-              <Label>End Time</Label>
-              <Input
-                type="time"
-                step="1"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="bg-background [&::-webkit-calendar-picker-indicator]:hidden"
-              />
-            </div>
+            <Label>End Time</Label>
+            <Input
+              type="time"
+              step="1"
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+              className="bg-background [&::-webkit-calendar-picker-indicator]:hidden"
+            />
           </div>
         </div>
 
@@ -354,14 +378,15 @@ const AppointmentForm: React.FC = () => {
         <div className="space-y-1">
           <Label htmlFor="category">Category</Label>
           <Select
-            required={true}
+            required
             name="category"
-            value={formData.category || ''}
+            value={formData.category}
             onValueChange={handleCategoryChange}
           >
             <SelectTrigger className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <SelectValue placeholder="Select a category"  aria-required={true} />
+              <SelectValue placeholder="Select a category" />
             </SelectTrigger>
+
             <SelectContent>
               <SelectGroup>
                 <SelectLabel>Category</SelectLabel>
@@ -375,22 +400,23 @@ const AppointmentForm: React.FC = () => {
           </Select>
         </div>
 
-        {/* Sub-Category */}
+        {/* Sub‑Category */}
         <div className="space-y-1">
-          <Label htmlFor="sub_category">Sub-Category</Label>
+          <Label htmlFor="sub_category">Sub‑Category</Label>
           <Select
-            required={true}
+            required
             name="sub_category"
-            value={formData.sub_category || ''}
+            value={formData.sub_category}
             onValueChange={handleSubCategoryChange}
-            disabled={!formData.category} // Disable until category is selected
+            disabled={!formData.category}
           >
             <SelectTrigger className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <SelectValue placeholder="Select a sub-category" aria-required={true} />
+              <SelectValue placeholder="Select a sub‑category" />
             </SelectTrigger>
+
             <SelectContent>
               <SelectGroup>
-                <SelectLabel>Sub-Category</SelectLabel>
+                <SelectLabel>Sub‑Category</SelectLabel>
                 {SUB_CATEGORIES.map((subCat) => (
                   <SelectItem key={subCat} value={subCat}>
                     {subCat}
@@ -399,8 +425,11 @@ const AppointmentForm: React.FC = () => {
               </SelectGroup>
             </SelectContent>
           </Select>
+
           {!formData.category && (
-            <p className="mt-1 text-sm text-gray-500">Select a category first</p>
+            <p className="mt-1 text-sm text-gray-500">
+              Select a category first
+            </p>
           )}
         </div>
 
@@ -417,7 +446,7 @@ const AppointmentForm: React.FC = () => {
           >
             <option value="website">Website</option>
             <option value="phone">Phone</option>
-            <option value="in-person">In-Person</option>
+            <option value="in-person">In‑Person</option>
             <option value="whatsapp">WhatsApp</option>
             <option value="instagram">Instagram</option>
           </select>
@@ -454,18 +483,22 @@ const AppointmentForm: React.FC = () => {
         </div>
       </fieldset>
 
-      {/* Submit Button */}
+      {/* ==================== Submit ==================== */}
       <div className="flex flex-col items-center">
-        <Button type="submit" className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white">
-          Submit Appointment
+        <Button
+          type="submit"
+          disabled={isSubmitting}
+          className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white"
+        >
+          {isSubmitting ? "Saving…" : "Submit Appointment"}
         </Button>
 
         {responseMessage && (
           <p
             className={
-              responseMessage.startsWith('Error')
-                ? 'mt-4 text-sm text-red-600 font-medium'
-                : 'mt-4 text-sm text-green-600 font-medium'
+              responseMessage.startsWith("Error")
+                ? "mt-4 text-sm text-red-600 font-medium"
+                : "mt-4 text-sm text-green-600 font-medium"
             }
           >
             {responseMessage}

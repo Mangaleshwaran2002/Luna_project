@@ -17,7 +17,7 @@ import ClientUpdateForm from "./components/ClientUpdateForm";
 
 
 const App = () => {
-  console.log(`VITE_API_URL : ${import.meta.env.VITE_API_URL}`)
+  // console.log(`VITE_API_URL : ${import.meta.env.VITE_API_URL}`)
   return (
     <AuthProvider>
       <BrowserRouter>
@@ -35,12 +35,8 @@ const App = () => {
               <Route path="/update/appointment/:id" element={<UpdateAppointmentPage/>} />
               <Route path="/clients" element={<ClientDetailsPage/>} />
               <Route path="/clients/update/:id" element={<ClientUpdateForm/>} /> 
-              
-
-
               {/* New Route */}
               <Route path="/profile" element={<Profile />} />
-
             <Route path="/appointments/:date" element={<AppointmentsByDatePage />} />
             </Route>
           </Route>

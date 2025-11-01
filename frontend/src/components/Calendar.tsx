@@ -58,6 +58,7 @@ const Calendar: React.FC = () => {
           createdAt: apt.createdAt,
           updatedAt: apt.updatedAt,
         }));
+        // console.table(formattedAppointments);
         setAppointments(formattedAppointments);
       } catch (e: any) {
         setError(e.message);
@@ -103,8 +104,6 @@ const Calendar: React.FC = () => {
 
 // Handle date click
   const handleDateClick = (dateKey: string) => {
-    console.log(`\n\n\nspecific date clicked ${dateKey}\n\n`)
-
     navigate(`/appointments/${dateKey}`);
 
   };

@@ -13,6 +13,7 @@ import { Server } from 'socket.io';
 import { createServer } from 'http';
 import { fileURLToPath } from 'url';
 import requireAuth from './middleware/auth_middleware.js'
+import mongoose from 'mongoose';
 
 // --- ES Module Fixes for __dirname and __filename ---
 const __filename = fileURLToPath(import.meta.url);
@@ -20,22 +21,16 @@ const __dirname = path.dirname(__filename);
 // Load env vars
 dotenv.config();
 
-// Connect to MongoDB
-connectDB();
-
-// Use CORS middleware, allowing requests from your frontend origin
-
-
-// Create the 'uploads' directory if it doesn't exist
+// Create uploads directory
 const uploadDir = path.join(__dirname, 'uploads');
 try {
-    if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
-        console.log('Created uploads directory');
-    }
+  if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir, { recursive: true });
+    console.log('📁 Created uploads directory');
+  }
 } catch (error) {
-    console.error('Error creating uploads directory:', error);
-    process.exit(1);
+  console.error('❌ Failed to create uploads directory:', error);
+  process.exit(1);
 }
 
 // Initialize Express
@@ -50,27 +45,18 @@ app.use(cors({
 app.all('/api/auth/{*any}', toNodeHandler(auth));
 
 // Middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(helmet());
-app.use(morgan('dev'));
+app.use(morgan('combined'));
 
-// Multer storage setup
+// Multer setup
 const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        cb(null, uploadDir);
-    },
-    filename: function (req, file, cb) {
-        cb(null, Date.now() + '-' + file.originalname);
-    }
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => cb(null, `${Date.now()}-${file.originalname}`),
 });
+
 const upload = multer({ storage: storage });
-
-// Port
-const PORT = process.env.PORT || 5000;
-console.log("Allowed origin:", process.env.APP_URL || 'http://localhost:5173');
-
-
 
 // Create HTTP server and attach socket.io
 const httpServer = createServer(app); // ← Create server from Express app
@@ -82,8 +68,6 @@ const io = new Server(httpServer, {
         credentials: true
     }
 });
-
-
 
 // Store io instance so controllers can access it
 global.io = io;
@@ -101,23 +85,44 @@ async function registerRoutes() {
     app.use('/api/reschedule',requireAuth,  RescheduleRoutes.default);
     app.use('/api/clients', requireAuth, ClientsRoutes.default);
 }
-registerRoutes();
+// registerRoutes();
 
-// Error Handling Middleware
+// Centralized error handler (for sync and async errors)
 app.use((err, req, res, next) => {
-    console.error(err.stack);
-    res.status(500).json({ success: false, message: 'Server error', error: err.message });
+  console.error('🚨 Unhandled error:', {
+    message: err.message,
+    stack: err.stack,
+    url: req.originalUrl,
+    method: req.method,
+    timestamp: new Date().toISOString(),
+  });
+
+  if (res.headersSent) return next(err);
+  res.status(err.status || 500).json({
+    success: false,
+    message: err.message || 'Internal Server Error',
+  });
 });
 
-// Root route
-app.get('/', (req, res) => {
-    res.json({ message: 'Appointment API is running' });
-});
-// ✅ ADD HEALTH CHECK ROUTE
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'OK', message: 'Backend is running' });
-});
 
+
+
+// Health check
+app.get('/health', async (req, res) => {
+  try {
+    // Ping DB
+    await mongoose.connection.db.admin().ping();
+    res.status(200).json({
+      status: 'healthy',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+      memory: process.memoryUsage(),
+    });
+  } catch (err) {
+    console.error('Health check failed:', err);
+    res.status(500).json({ status: 'unhealthy', error: JSON.stringify(err) });
+  }
+});
 
 app.get('/api/profile', requireAuth, (req, res) => {
     // req.user is now available thanks to the middleware
@@ -128,7 +133,12 @@ app.get('/api/profile', requireAuth, (req, res) => {
 });
 // Profile route
 app.get('/api/check-env', async (req, res) => {
-    res.json({ PORT: process.env.PORT, APP_URL: process.env.APP_URL,BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,MONGO_URI :process.env.MONGO_URI});
+    res.json({ 
+        PORT: process.env.PORT, 
+        APP_URL: process.env.APP_URL,
+        BETTER_AUTH_URL: process.env.BETTER_AUTH_URL,
+        MONGO_URI :process.env.MONGO_URI
+    });
 });
 
 // Create-admin route
@@ -183,6 +193,11 @@ app.get('/create-superuser', async (req, res) => {
     
 });
 
+// Root route
+app.get('/', (req, res) => {
+    res.json({ message: 'Appointment API is running' });
+});
+
 
 
 // Middleware: Join room based on date
@@ -208,10 +223,85 @@ io.on('connection', (socket) => {
     });
 });
 
-// Replace app.listen with httpServer.listen
-httpServer.listen(PORT, () => {
-    console.log(`Server running on port http://localhost:${PORT}`);
+// Port
+const PORT = process.env.PORT || 5000;
+let server;
+
+const startServer = async () => {
+  try {
+    console.log('⏳ Connecting to MongoDB...');
+    await connectDB();
+
+    await registerRoutes();
+
+    server = httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`✅ Server running on port http://localhost:${PORT}`);
+      console.log(`🌐 Allowed origin: ${process.env.APP_URL || 'http://localhost:5173'}`);
+    });
+  } catch (startupError) {
+    console.error('💥 Failed to start server:', startupError);
+    process.exit(1);
+  }
+};
+
+// Graceful shutdown function
+async function gracefulShutdown(signal) {
+  console.log(`\n🛑 Received ${signal}. Shutting down gracefully...`);
+
+  // 1. Stop accepting new requests
+  if (server) {
+    server.close(async (err) => {
+      if (err) {
+        console.error('❌ Error closing HTTP server:', err);
+        process.exit(1);
+      }
+      console.log('✅ HTTP server closed');
+    });
+  }
+
+  // 2. Disconnect Socket.IO
+  if (io) {
+    io.close();
+    console.log('🔌 Socket.IO server closed');
+  }
+
+  // 3. Close MongoDB connection
+  try {
+    await mongoose.connection.close();
+    console.log('✅ MongoDB connection closed');
+  } catch (err) {
+    console.error('❌ Error closing MongoDB connection:', err);
+  }
+
+  // 4. Wait a bit for any final cleanup, then exit
+  setTimeout(() => {
+    console.log('⏳ Graceful shutdown completed. Exiting...');
+    process.exit(0);
+  }, 2000); // Give 2 seconds for final logs, then exit
+}
+
+// Handle termination signals
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT')); // Ctrl+C
+
+// Handle unhandled promise rejections (log but don't exit immediately in prod)
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+  // In production, you might log to monitoring service
+  // Do NOT exit here unless critical
 });
+
+// Handle uncaught exceptions (log and shut down gracefully)
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+  // Trigger graceful shutdown even on uncaught errors
+  gracefulShutdown('uncaughtException')
+    .then(() => process.exit(1))
+    .catch(() => process.exit(1));
+});
+
+// Start the server
+startServer();
 
 // Export app and upload using ES module syntax
 export { app, upload };

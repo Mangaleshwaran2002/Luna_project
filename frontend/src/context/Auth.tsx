@@ -73,7 +73,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           setIsLoading(false);
           return;
         }
-        console.log(`session data : ${sessionData}`)
         const { user: userData, session: sessionObj } = sessionData;
 
         // Transform and sanitize user

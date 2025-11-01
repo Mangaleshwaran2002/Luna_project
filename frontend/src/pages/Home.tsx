@@ -11,7 +11,7 @@ const Home = () => {
                 if (authError) {
                     console.error("Session error:", authError);
                 } else if (data) {
-                    console.log( data );
+                    // console.log( data );
                     // Store the entire data object
                 }
             } catch (e: any) {

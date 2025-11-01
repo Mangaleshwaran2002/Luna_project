@@ -7,7 +7,6 @@ import { findOrCreateClient } from '../helpers/index.js'; // Use ESM import and 
 export const createAppointment = async (req, res) => {
   try {
     const { client, ...appointmentData } = req.body;
-
     const clientDoc = await findOrCreateClient(client);
     if (!clientDoc) {
       return res.status(400).json({
@@ -15,15 +14,12 @@ export const createAppointment = async (req, res) => {
         message: 'Client data is missing or invalid.',
       });
     }
-
     const appointment = await Appointment.create({
       ...appointmentData,
       client: clientDoc._id,
       appointmentDate: new Date(new Date(appointmentData.start).toISOString().split('T')[0]) // UTC midnight
     });
-
     const populatedAppointment = await Appointment.findById(appointment._id).populate('client');
-
     const appointmentDate = new Date(appointment.start).toISOString().split('T')[0]; // YYYY-MM-DD
     const monthYear = appointmentDate.slice(0, 7); // e.g., "2025-09"
     console.log(`\n\nappointmentDate : ${appointmentDate} \n\n monthYear: ${monthYear}\n\n`);
@@ -105,7 +101,6 @@ export const getAppointments = async (req, res) => {
         },
       },
     ]);
-
     res.status(200).json({
       success: true,
       count: appointments.length,
@@ -182,12 +177,10 @@ export const getAppointmentsbyId = async (req, res) => {
         },
       },
     ]);
-
     // Check if an appointment was found. The aggregate method returns an array.
     if (!appointment || appointment.length === 0) {
       return res.status(404).json({ success: false, message: 'Appointment not found' });
     }
-
     res.status(200).json({
       success: true,
       appointment: appointment[0], // Return the first (and only) document from the result array.
@@ -207,7 +200,6 @@ export const deleteAppointmentsbyId = async (req, res) => {
     if (!appointment) {
       return res.status(404).json({ success: false, message: 'Appointment not found' });
     }
-
     // Extract the date from the appointment's start time before deletion
     const appointmentDate = new Date(appointment.start).toISOString().split('T')[0]; // YYYY-MM-DD
 
@@ -220,7 +212,6 @@ export const deleteAppointmentsbyId = async (req, res) => {
         _id: appointment._id,
       });
     }
-
     res.status(200).json({ success: true, message: 'Appointment deleted' });
   } catch (error) {
     console.error('Error deleting appointment:', error);
